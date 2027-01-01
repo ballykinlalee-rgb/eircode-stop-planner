@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en-IE">
+<head>
+<meta charset="utf-8">
+<title>Eircode stop planner</title>
+<meta name="robots" content="noindex">
+<!-- This page may only send data to these two Google services. -->
+<meta http-equiv="Content-Security-Policy" content="connect-src https://geocode.googleapis.com https://routes.googleapis.com">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;700;800&display=swap">
+<style>
+/* STYLE: how the page looks */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c1512);--ink:light-dark(#10201a,#eef5f1);--line:light-dark(#5d6f67,#8ba197);--sign:light-dark(#00573f,#004a36);--error:light-dark(#a3180f,#ff9d92)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{min-height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Overpass,"Segoe UI",Arial,sans-serif;display:flex;flex-direction:column;min-height:100vh}
+section{padding:28px max(16px,calc((100% - 680px)/2))}
+h1{font-size:36px;line-height:1.05;font-weight:800;margin:0 0 20px}
+h2{font-size:28px;line-height:1.1;font-weight:800;margin:0}
+label{display:block;font-weight:700;margin-bottom:6px}
+textarea,input{display:block;width:100%;padding:12px;font:inherit;color:inherit;background:transparent;border:2px solid var(--line);border-radius:8px;resize:vertical}
+textarea{min-height:150px}
+input{min-height:48px}
+button{font:inherit;font-weight:700;min-height:48px;padding:8px 18px;border-radius:8px;border:2px solid currentColor;background:transparent;color:inherit;cursor:pointer}
+button:disabled{opacity:.55;cursor:default}
+button:focus-visible,textarea:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #f5c400;outline-offset:2px}
+.buttons{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+#add{background:var(--sign);color:#fff;border-color:var(--sign)}
+#message{margin:14px 0 0;white-space:pre-line;overflow-wrap:anywhere}
+#message:empty{display:none}
+#undo,#clear,#order{margin-top:14px}
+#order{background:#ffd52e;color:#10201a;border-color:#ffd52e}
+#trip{margin:14px 0 0;font-weight:700;overflow-wrap:anywhere}
+#trip:empty{display:none}
+summary{font-weight:700;font-size:20px;min-height:44px;cursor:pointer}
+#keynote{margin:14px 0 0}
+#status{margin:6px 0 0}
+[hidden]{display:none!important}
+#message.error{color:var(--error);font-weight:700}
+#sign{background:var(--sign);color:#fff;flex:1}
+ol{list-style:none;margin:18px 0 0;padding:0}
+li{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:2px solid #ffffff59}
+.number{flex:none;min-width:36px;font-size:30px;line-height:1;font-weight:800;color:#ffd52e}
+.code{flex:1;font-size:clamp(22px,5vw,26px);line-height:1.1;font-weight:700;white-space:nowrap}
+li button,.map{flex:none;padding:8px 12px}
+.map{display:inline-flex;align-items:center;min-height:48px;border-radius:8px;border:2px solid #fff;background:#fff;color:#00573f;font-weight:700;text-decoration:none}
+.map:focus-visible{outline:3px solid #f5c400;outline-offset:2px}
+.arrow{width:48px;font-size:22px;line-height:1}
+.moved{background:linear-gradient(#ffffff26,#ffffff26)}
+.spoken{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:599px){li{flex-wrap:wrap;gap:8px}.number{min-width:38px}.code{flex:1 0 calc(100% - 60px)}.up{margin-left:46px}}
+@media(max-width:359px){.up{margin-left:0}}
+</style>
+</head>
+<body>
+<!-- STRUCTURE: what is on the page -->
+<section>
+  <h1>Eircode stop planner</h1>
+  <label for="box">Paste your Eircodes, one per line</label>
+  <textarea id="box" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="message"></textarea>
+  <div class="buttons">
+    <button id="add" type="button">Add stops</button>
+    <button id="sample" type="button">Fill in test Eircodes</button>
+  </div>
+  <p id="message" role="status"></p>
+  <button id="undo" type="button" hidden>Undo</button>
+</section>
+<section id="sign">
+  <h2 id="heading" tabindex="-1">Your stops</h2>
+  <p id="status" role="status"></p>
+  <button id="order" type="button">Put in best order</button>
+  <p id="trip" role="status"></p>
+  <p id="spoken" class="spoken" aria-live="polite"></p>
+  <ol id="list"></ol>
+  <button id="clear" type="button" hidden>Clear list</button>
+</section>
+<section>
+  <details id="keybox">
+    <summary>Google key</summary>
+    <p>The app needs your key to ask Google where each Eircode is. It is kept in this browser only. When you press Put in best order, your Eircodes are sent to Google.</p>
+    <label for="key">Your Google key</label>
+    <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="buttons">
+      <button id="savekey" type="button">Save key</button>
+      <button id="forgetkey" type="button" hidden>Forget key</button>
+    </div>
+    <p id="keynote" role="status"></p>
+  </details>
+</section>
+
+<script>
+{
+  // BEHAVIOUR: what happens when you press things
+  const box = document.getElementById('box');
+  const message = document.getElementById('message');
+  const heading = document.getElementById('heading');
+  const list = document.getElementById('list');
+  const status = document.getElementById('status');
+  const addButton = document.getElementById('add');
+  const clearButton = document.getElementById('clear');
+  const undoButton = document.getElementById('undo');
+  const orderButton = document.getElementById('order');
+  const trip = document.getElementById('trip');
+  const keyBox = document.getElementById('keybox');
+  const keyInput = document.getElementById('key');
+  const keyNote = document.getElementById('keynote');
+  const forgetButton = document.getElementById('forgetkey');
+
+  // Public places only: GPO Dublin, National Museum Kildare Street,
+  // Kilmainham Gaol, Museum of Country Life Mayo, Galway tax office.
+  const testCodes = ['D01 F5P2', 'D02 FH48', 'D08 RK28', 'F23 HY31', 'H91 W26K'];
+
+  // The page's memory: every stop, in order.
+  let stops = [];
+  let before = [];   // the list as it was, so Undo can bring it back
+  let busy = false;  // true while we wait for Google
+  let key = '';      // your Google key
+  const places = {}; // where each Eircode is; forgotten when the page closes
+
+  // The shape of an Eircode: letter, two digits (or D6W), then four characters.
+  // Eircodes never use B, G, I, J, L, M, O, Q, S, U or Z.
+  const shape = /^([ACDEFHKNPRTVWXY][0-9]{2}|D6W)[ACDEFHKNPRTVWXY0-9]{4}$/;
+
+  // Turn "d01f5p2" into "D01 F5P2". Gives back nothing if the shape is wrong.
+  function tidy(text) {
+    const code = text.toUpperCase().replace(/[\s-]/g, '');
+    return shape.test(code) ? code.slice(0, 3) + ' ' + code.slice(3) : null;
+  }
+
+  // Split one line into codes, in case several were pasted side by side.
+  function readLine(line) {
+    const squashed = line.replace(/[\s-]/g, '');
+    const parts = squashed.match(/.{1,7}/g) || [];
+    return parts.every(tidy) ? parts : [line];
+  }
+
+  function say(text, isError) {
+    message.textContent = text;
+    message.className = isError ? 'error' : '';
+    undoButton.hidden = true;
+  }
+
+  // Swap a stop with its neighbour: step -1 moves it up, +1 moves it down.
+  function move(i, step) {
+    const code = stops[i];
+    stops[i] = stops[i + step];
+    stops[i + step] = code;
+    draw(code);
+    save();
+    document.getElementById('spoken').textContent = 'Moved ' + code + ' to stop ' + (i + step + 1);
+    // Keep the keyboard on the stop that moved.
+    const row = list.children[i + step];
+    const arrow = row.querySelector(step < 0 ? '.up' : '.down');
+    (arrow.disabled ? row.querySelector('.arrow:enabled') : arrow).focus({ preventScroll: true });
+  }
+
+  function arrowButton(i, step, code) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'arrow ' + (step < 0 ? 'up' : 'down');
+    button.textContent = step < 0 ? '\u2191' : '\u2193';
+    button.setAttribute('aria-label', 'Move stop ' + (i + 1) + ', ' + code + (step < 0 ? ', up' : ', down'));
+    // The first stop can't go up and the last can't go down.
+    button.disabled = busy || i + step < 0 || i + step >= stops.length;
+    button.onclick = () => move(i, step);
+    return button;
+  }
+
+  // Redraw the numbered list from the page's memory.
+  // If a stop has just moved, its row is highlighted.
+  function draw(movedCode) {
+    addButton.disabled = orderButton.disabled = clearButton.disabled = undoButton.disabled = busy;
+    clearButton.hidden = stops.length === 0;
+    orderButton.hidden = stops.length === 0;
+    heading.textContent = stops.length === 0 ? 'No stops yet'
+      : stops.length === 1 ? '1 stop' : stops.length + ' stops';
+    list.replaceChildren(...stops.map((code, i) => {
+      const row = document.createElement('li');
+      if (code === movedCode) row.className = 'moved';
+      const number = document.createElement('span');
+      const name = document.createElement('span');
+      const remove = document.createElement('button');
+      number.className = 'number';
+      number.textContent = i + 1;
+      name.className = 'code';
+      name.textContent = code;
+      // A link that asks Google Maps to search for this Eircode.
+      const map = document.createElement('a');
+      map.className = 'map';
+      map.textContent = 'Map';
+      map.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(code + ', Ireland');
+      map.target = '_blank';
+      map.rel = 'noopener noreferrer';
+      map.setAttribute('aria-label', 'Open stop ' + (i + 1) + ', ' + code + ', in Google Maps');
+      remove.type = 'button';
+      remove.textContent = 'Remove';
+      remove.disabled = busy;
+      remove.setAttribute('aria-label', 'Remove stop ' + (i + 1) + ', ' + code);
+      remove.onclick = () => {
+        stops.splice(i, 1);
+        draw();
+        save();
+        say('Removed ' + code + '.');
+        heading.focus({ preventScroll: true });
+      };
+      row.append(number, name, arrowButton(i, -1, code), arrowButton(i, 1, code), map, remove);
+      return row;
+    }));
+  }
+
+  addButton.onclick = () => {
+    const lines = box.value.split(/[\n,;]+/).map(x => x.trim()).filter(Boolean);
+    if (lines.length === 0) {
+      say('The box is empty. Paste at least one Eircode first.', true);
+      return;
+    }
+    const wrong = [], repeated = [];
+    let added = 0;
+    for (const text of lines.flatMap(readLine)) {
+      const code = tidy(text);
+      if (!code) wrong.push(text);
+      else if (stops.includes(code)) repeated.push(code);
+      else { stops.push(code); added++; }
+    }
+    // Anything mistyped stays in the box so it can be fixed.
+    box.value = wrong.join('\n');
+    const notes = [];
+    if (added) notes.push('Added ' + added + (added === 1 ? ' stop.' : ' stops.'));
+    if (repeated.length) notes.push('Already in the list: ' + repeated.join(', ') + '.');
+    if (wrong.length) notes.push('Not a valid Eircode: ' + wrong.join(', ') + '. Fix it in the box and press Add stops again.');
+    draw();
+    if (added) save();
+    say(notes.join('\n'), wrong.length > 0);
+  };
+
+  document.getElementById('sample').onclick = () => {
+    box.value = testCodes.join('\n');
+    say('Five public places are in the box. Now press Add stops.');
+  };
+
+  function offerUndo(old) {
+    before = old;
+    undoButton.hidden = false;
+  }
+
+  clearButton.onclick = () => {
+    const old = stops;
+    stops = [];
+    draw();
+    save();
+    say('List cleared.');
+    offerUndo(old);
+    undoButton.focus();
+  };
+
+  undoButton.onclick = () => {
+    stops = before;
+    draw();
+    save();
+    say('Your list is back as it was.');
+  };
+
+  // SAVING: keep the list in this browser.
+  function save() {
+    trip.textContent = ''; // the list changed, so the old trip no longer fits
+    try {
+      localStorage.setItem('stop-planner-stops', JSON.stringify(stops));
+      status.textContent = 'Saved on this device';
+    } catch {
+      status.textContent = 'This browser won\u2019t save the list, so it will go when you refresh.';
+    }
+  }
+
+  function load() {
+    try {
+      const kept = JSON.parse(localStorage.getItem('stop-planner-stops') || '[]');
+      if (Array.isArray(kept)) stops = kept.map(tidy).filter(Boolean);
+      key = localStorage.getItem('stop-planner-key') || '';
+    } catch { /* nothing readable was saved: start empty */ }
+    status.textContent = stops.length ? 'Saved on this device' : 'Stops you add are saved on this device.';
+    showKey();
+    keyBox.open = !key;
+    draw();
+  }
+
+  // YOUR GOOGLE KEY
+  function showKey(note) {
+    keyInput.value = '';
+    forgetButton.hidden = !key;
+    keyNote.textContent = note || (key ? 'A key is saved in this browser.' : 'No key saved yet.');
+  }
+
+  document.getElementById('savekey').onclick = () => {
+    const typed = keyInput.value.trim();
+    if (!/^[\w-]{20,}$/.test(typed)) {
+      keyNote.textContent = 'That doesn\u2019t look like a Google key. Copy the whole key and paste it again.';
+      return;
+    }
+    key = typed;
+    let note = 'Key saved. Now press Put in best order.';
+    try { localStorage.setItem('stop-planner-key', key); }
+    catch { note = 'This browser won\u2019t save the key, so you will need it again next time.'; }
+    showKey(note);
+  };
+
+  forgetButton.onclick = () => {
+    key = '';
+    try { localStorage.removeItem('stop-planner-key'); } catch { /* it was never saved */ }
+    showKey('Key removed from this browser.');
+  };
+
+  // ASKING GOOGLE
+  async function ask(url, fields, body) {
+    let reply;
+    try {
+      reply = await fetch(url, {
+        method: body ? 'POST' : 'GET',
+        headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': fields, ...(body && { 'Content-Type': 'application/json' }) },
+        body: body && JSON.stringify(body),
+        signal: AbortSignal.timeout(20000)
+      });
+    } catch {
+      throw new Error('Couldn\u2019t reach Google. Check your connection and try again.');
+    }
+    const answer = await reply.json().catch(() => ({}));
+    if (reply.ok) return answer;
+    const why = answer.error?.message || 'error ' + reply.status;
+    if (reply.status === 429) throw new Error('Google\u2019s limit for today may be used up. Try again tomorrow. Google said: ' + why);
+    throw new Error((body ? '' : 'Google refused the request. Check your key below. ') + 'Google said: ' + why);
+  }
+
+  // Step 1: find where an Eircode is. Gives back nothing if Google doesn't know it.
+  async function find(code) {
+    if (places[code]) return places[code];
+    const answer = await ask(
+      'https://geocode.googleapis.com/v4/geocode/address/' + encodeURIComponent(code + ', Ireland') + '?regionCode=IE',
+      'results.location,results.addressComponents');
+    // Google sometimes offers a nearby guess, so insist on this exact Eircode.
+    const match = (answer.results || []).find(place => (place.addressComponents || []).some(part =>
+      part.types?.includes('postal_code') && tidy(part.longText || '') === code));
+    if (match?.location) places[code] = match.location;
+    return places[code];
+  }
+
+  // Step 2: ask for the quickest driving loop from stop 1 and back again.
+  async function drivingOrder(codes) {
+    const point = code => ({ location: { latLng: places[code] } });
+    const middle = codes.slice(1);
+    const answer = await ask('https://routes.googleapis.com/directions/v2:computeRoutes',
+      'routes.optimizedIntermediateWaypointIndex,routes.duration,routes.distanceMeters',
+      { origin: point(codes[0]), destination: point(codes[0]), intermediates: middle.map(point),
+        travelMode: 'DRIVE', optimizeWaypointOrder: true });
+    const route = answer.routes?.[0];
+    const order = route?.optimizedIntermediateWaypointIndex || [];
+    // Every stop must come back exactly once, or we don't trust the answer.
+    if (order.length !== middle.length || new Set(order).size !== middle.length || !order.every(n => middle[n])) {
+      throw new Error('Google sent no usable order.');
+    }
+    const minutes = Math.round(parseInt(route.duration) / 60);
+    const time = minutes < 60 ? minutes + ' min' : Math.floor(minutes / 60) + ' h ' + minutes % 60 + ' min';
+    return {
+      codes: [codes[0], ...order.map(n => middle[n])],
+      note: 'About ' + time + ' of driving, ' + Math.round(route.distanceMeters / 1000) + ' km, including the drive back to stop 1. Traffic isn\u2019t counted.'
+    };
+  }
+
+  // Step 2, plan B: if Google won't give a driving order, use straight-line distance.
+  function distance(a, b) {
+    const rad = Math.PI / 180, p = places[a], q = places[b];
+    const x = (q.longitude - p.longitude) * rad * Math.cos((p.latitude + q.latitude) / 2 * rad);
+    return Math.hypot(x, (q.latitude - p.latitude) * rad) * 6371;
+  }
+  function straightLineOrder(codes) {
+    // Always go to the nearest stop left...
+    const left = codes.slice(1);
+    let best = [codes[0]];
+    while (left.length) {
+      const here = best.at(-1);
+      left.sort((a, b) => distance(here, a) - distance(here, b));
+      best.push(left.shift());
+    }
+    // ...then keep reversing stretches of the loop while that makes it shorter.
+    const length = list => list.reduce((sum, code, i) => sum + distance(code, list[(i + 1) % list.length]), 0);
+    let better = true;
+    while (better) {
+      better = false;
+      for (let i = 1; i < best.length - 1; i++) for (let j = i + 1; j < best.length; j++) {
+        const tryThis = [...best.slice(0, i), ...best.slice(i, j + 1).reverse(), ...best.slice(j + 1)];
+        if (length(tryThis) < length(best) - 1e-9) { best = tryThis; better = true; }
+      }
+    }
+    return best;
+  }
+
+  orderButton.onclick = async () => {
+    if (stops.length < 3) { trip.textContent = 'Add at least three stops first.'; return; }
+    if (!key) {
+      keyBox.open = true;
+      trip.textContent = 'Save your Google key first. The box is at the bottom of the page.';
+      keyInput.focus();
+      return;
+    }
+    const old = [...stops];
+    let note;
+    busy = true;
+    draw();
+    trip.textContent = 'Finding your stops…';
+    try {
+      const unknown = [];
+      for (const code of old) if (!await find(code)) unknown.push(code);
+      if (unknown.length) {
+        note = 'Google can\u2019t find ' + unknown.join(', ') + '. Remove or correct it, then try again. Nothing was moved.';
+      } else {
+        trip.textContent = 'Working out the order…';
+        let plan;
+        try {
+          if (old.length > 26) throw new Error('Google orders 25 stops at most after the first.');
+          plan = await drivingOrder(old);
+        } catch (problem) {
+          plan = { codes: straightLineOrder(old),
+            note: 'Ordered by straight-line distance, because a driving order wasn\u2019t available. ' + problem.message };
+        }
+        stops = plan.codes;
+        save();
+        say('Stops put in order. Stop 1 stayed first.');
+        offerUndo(old);
+        note = plan.note;
+      }
+    } catch (problem) {
+      note = problem.message + ' Nothing was moved.';
+    }
+    busy = false;
+    draw();
+    trip.textContent = note;
+  };
+
+  load();
+}
+</script>
+</body>
+</html>
