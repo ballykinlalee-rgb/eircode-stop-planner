@@ -146,7 +146,7 @@ a{color:inherit;font-weight:700}
   <p id="spoken" class="spoken" aria-live="polite"></p>
   <ol id="list"></ol>
   <button id="clear" type="button" hidden>Clear list</button>
-  <p id="version">App version 12</p>
+  <p id="version">App version 13</p>
 </section>
 
 <script>
@@ -196,7 +196,8 @@ a{color:inherit;font-weight:700}
   let home = '';     // where every day starts and ends
   let key = '';      // your Google key
   let day = null;    // the planned day: the route, leaving time and any extra message
-  const places = {}; // where each Eircode is; forgotten when the page closes
+  const places = {}; // where each Eircode is, so Google is asked only once
+  const foundOn = {}; // when Google told us, because its rules say to forget after 30 days
 
   // The shape of an Eircode: letter, two digits (or D6W), then four characters.
   // Eircodes never use B, G, I, J, L, M, O, Q, S, U or Z.
@@ -475,8 +476,32 @@ a{color:inherit;font-weight:700}
     try { localStorage.setItem('stop-planner-own', JSON.stringify(own)); } catch { /* it just won't be remembered */ }
   }
 
+  // Keep where your stops and home are, but not for stops you have removed.
+  function savePlaces() {
+    const keep = {};
+    for (const code of [home, ...stops]) {
+      if (places[code]) keep[code] = { ...places[code], on: foundOn[code] };
+    }
+    try { localStorage.setItem('stop-planner-places', JSON.stringify(keep)); } catch { /* Google will be asked again next time */ }
+  }
+
+  function loadPlaces() {
+    try {
+      const month = 30 * 24 * 60 * 60 * 1000;
+      const kept = JSON.parse(localStorage.getItem('stop-planner-places') || '{}') || {};
+      for (const [code, { latitude, longitude, on }] of Object.entries(kept)) {
+        const age = Date.now() - on;
+        if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || !(age >= 0 && age < month)) continue;
+        places[code] = { latitude, longitude };
+        foundOn[code] = on;
+      }
+    } catch { /* nothing readable was saved */ }
+    savePlaces(); // also deletes anything too old
+  }
+
   function save() {
     forgetTrip();
+    savePlaces();
     // A stop that has left the list takes its own work time with it.
     for (const code of Object.keys(own)) if (!stops.includes(code)) delete own[code];
     saveOwn();
@@ -499,6 +524,7 @@ a{color:inherit;font-weight:700}
       const keptOwn = JSON.parse(localStorage.getItem('stop-planner-own') || '{}') || {};
       for (const code of stops) if (typeof keptOwn[code] === 'number') own[code] = tidyMinutes(keptOwn[code]);
     } catch { /* nothing readable was saved: start empty */ }
+    loadPlaces();
     status.textContent = stops.length ? 'Saved on this device' : 'Stops you add are saved on this device.';
     showKey();
     showHome(!home);
@@ -537,6 +563,12 @@ a{color:inherit;font-weight:700}
   };
 
   // ASKING GOOGLE
+  // Google's daily limits start again at midnight in California. Show that in your own time.
+  function newDay() {
+    const [hour, minute] = new Date().toLocaleTimeString('en-GB', { timeZone: 'America/Los_Angeles' }).split(':').map(Number);
+    return clock(new Date(Date.now() + (1440 - hour * 60 - minute) * 60000), new Date());
+  }
+
   async function ask(url, fields, body) {
     let reply;
     try {
@@ -552,7 +584,8 @@ a{color:inherit;font-weight:700}
     const answer = await reply.json().catch(() => ({}));
     if (reply.ok) return answer;
     const why = answer.error?.message || 'error ' + reply.status;
-    if (reply.status === 429) throw new Error('Google\u2019s limit for today may be used up. Try again tomorrow. Google said: ' + why);
+    if (reply.status === 429 && /per day/i.test(why)) throw new Error('Today\u2019s free Google requests are used up. They start again at about ' + newDay() + '.');
+    if (reply.status === 429) throw new Error('Google is busy or its limit is used up. Wait a minute and try again. Google said: ' + why);
     throw new Error((body ? '' : 'Google refused the request. Check your key at the top of the page. ') + 'Google said: ' + why);
   }
 
@@ -565,7 +598,11 @@ a{color:inherit;font-weight:700}
     // Google sometimes offers a nearby guess, so insist on this exact Eircode.
     const match = (answer.results || []).find(place => (place.addressComponents || []).some(part =>
       part.types?.includes('postal_code') && tidy(part.longText || '') === code));
-    if (match?.location) places[code] = match.location;
+    if (match?.location) {
+      places[code] = { latitude: match.location.latitude, longitude: match.location.longitude };
+      foundOn[code] = Date.now();
+      savePlaces();
+    }
     return places[code];
   }
 

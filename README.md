@@ -12,6 +12,7 @@ This is a learning project. Use public places as test data, not customer address
 - **Show on map** draws the stops in their current order on a Google map, with the driving route. A tick box colours busy roads, using Google's live traffic.
 - Driving times include traffic where Google allows it: live traffic for leaving now, usual traffic for a later **Leaving at** time.
 - **Usual minutes of work at each stop**, or a stop's own minutes if you fill in its box, is added to the driving, so each stop gets an arrival time and the day gets a finish time. Home gets no work time. Google's traffic is based on when you leave home, so times late in a long day are rougher.
+- Where each stop is gets remembered in your browser for up to 30 days, the longest Google allows, so Google isn't asked twice. Removing a stop deletes it.
 
 ## Google key
 
