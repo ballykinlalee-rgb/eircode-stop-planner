@@ -40,7 +40,12 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,summary:focus-vi
 #homenote{margin:10px 0 0;font-weight:700}#homenote:empty{display:none}
 #leaving{margin-top:14px;max-width:320px}#leaving input{color-scheme:dark;border-color:#fff}#minutes{max-width:130px}#leave{margin-bottom:12px}
 .times{display:block;font-size:16px;line-height:1.35;font-weight:400;white-space:normal}.times:empty{display:none}
-#map{height:min(65vh,460px);margin-top:16px;border-radius:8px;overflow:hidden;background:#dfe7e3;color:#10201a}
+#mapwrap{margin-top:16px}
+.tick{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}.tick input{width:24px;height:24px;min-height:0;margin:0;accent-color:#ffd52e}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;margin:10px 0 4px}.legend span{display:flex;align-items:center;gap:6px}
+.legend i{width:22px;height:8px;border-radius:4px;border:1px solid #fff}.legend .route{height:14px;background:#7fa8ff}
+#livenote{margin:0}
+#map{height:min(65vh,460px);border-radius:8px;overflow:hidden;background:#dfe7e3;color:#10201a}
 .pin{display:grid;place-items:center;min-width:32px;height:32px;padding:0 6px;border-radius:16px;border:2px solid #fff;background:#00573f;color:#fff;font:800 17px/1 Overpass,Arial,sans-serif;box-shadow:0 1px 4px #0008}
 .pin.first{background:#ffd52e;color:#10201a;border-color:#10201a}
 .bubble{color:#10201a;font:700 16px/1.3 Overpass,Arial,sans-serif}
@@ -127,11 +132,18 @@ a{color:inherit;font-weight:700}
     <input id="minutes" type="number" inputmode="numeric" min="0" max="600" step="5" value="30">
   </div>
   <p id="trip" role="status"></p>
-  <div id="map" role="region" aria-label="Map of your route" hidden></div>
+  <div id="mapwrap" hidden>
+    <label class="tick" for="roads"><input id="roads" type="checkbox" checked> Show busy roads in colour</label>
+    <div id="map" role="region" aria-label="Map of your route"></div>
+    <div id="colours">
+      <p class="legend"><span><i style="background:#16a765"></i>Moving well</span><span><i style="background:#ff9f2e"></i>Slow</span><span><i style="background:#e0332b"></i>Very slow</span><span><i class="route"></i>Your route</span></p>
+      <p id="livenote"></p>
+    </div>
+  </div>
   <p id="spoken" class="spoken" aria-live="polite"></p>
   <ol id="list"></ol>
   <button id="clear" type="button" hidden>Clear list</button>
-  <p id="version">App version 10</p>
+  <p id="version">App version 11</p>
 </section>
 
 <script>
@@ -157,7 +169,10 @@ a{color:inherit;font-weight:700}
   const homeNote = document.getElementById('homenote');
   const saveHome = document.getElementById('savehome');
   const changeHome = document.getElementById('changehome');
-  const mapBox = document.getElementById('map');
+  const mapBox = document.getElementById('mapwrap');
+  const roads = document.getElementById('roads');
+  const colours = document.getElementById('colours');
+  const liveNote = document.getElementById('livenote');
   const trip = document.getElementById('trip');
   const keyBox = document.getElementById('keybox');
   const keyTitle = document.getElementById('keytitle');
@@ -431,6 +446,7 @@ a{color:inherit;font-weight:700}
       if (Array.isArray(kept)) stops = kept.map(tidy).filter(Boolean);
       key = localStorage.getItem('stop-planner-key') || '';
       home = tidy(localStorage.getItem('stop-planner-home') || '') || '';
+      roads.checked = localStorage.getItem('stop-planner-roads') !== 'off';
       minutesBox.value = localStorage.getItem('stop-planner-minutes') ?? 30;
     } catch { /* nothing readable was saved: start empty */ }
     status.textContent = stops.length ? 'Saved on this device' : 'Stops you add are saved on this device.';
@@ -571,7 +587,7 @@ a{color:inherit;font-weight:700}
 
   // THE MAP
   let mapStarted = null; // the promise of a loaded Google map, once we have asked for one
-  let map, bubble;
+  let map, bubble, traffic, routeLine;
   let mapRefused = false;
   const refusal = ' Google wouldn\u2019t show the map with this key.';
   let drawn = [];        // pins and lines on the map now
@@ -596,20 +612,43 @@ a{color:inherit;font-weight:700}
     return mapStarted;
   }
 
+  // Google's traffic colours, switched on or off by the tick box.
+  function showRoads() {
+    const on = roads.checked;
+    colours.hidden = !on;
+    // The colours are always live, so say so when the plan is for later.
+    liveNote.textContent = leave.value
+      ? 'These colours show the roads right now, not at your leaving time. For that, go by the times in your plan.'
+      : 'These colours show the roads right now.';
+    if (!map) return;
+    traffic ??= new google.maps.TrafficLayer();
+    traffic.setMap(on ? map : null);
+    // With colours on, the route is a see-through band so the colours show through it.
+    routeLine?.setOptions(on
+      ? { strokeColor: '#2962ff', strokeOpacity: .35, strokeWeight: 14 }
+      : { strokeColor: '#c2185b', strokeOpacity: .9, strokeWeight: 5 });
+  }
+  roads.onchange = () => {
+    try { localStorage.setItem('stop-planner-roads', roads.checked ? 'on' : 'off'); } catch { /* it just won't be remembered */ }
+    showRoads();
+  };
+
   // Draw numbered pins and the route. With no road route, join the stops with straight lines.
   async function drawMap(codes, line) {
     await startMap();
     if (mapRefused) return;
     const spot = code => ({ lat: places[code].latitude, lng: places[code].longitude });
     mapBox.hidden = false; // show the box first, so the map knows its size
-    map ??= new google.maps.Map(mapBox, {
+    map ??= new google.maps.Map(document.getElementById('map'), {
       center: spot(codes[0]), zoom: 10, mapId: 'DEMO_MAP_ID',
       gestureHandling: 'cooperative', streetViewControl: false, mapTypeControl: false });
     bubble ??= new google.maps.InfoWindow();
     bubble.close();
     drawn.forEach(thing => thing instanceof google.maps.Polyline ? thing.setMap(null) : thing.map = null);
     const path = line?.length ? line : [...codes, codes[0]].map(spot);
-    drawn = [new google.maps.Polyline({ map, path, strokeColor: '#c2185b', strokeOpacity: .9, strokeWeight: 5 })];
+    routeLine = new google.maps.Polyline({ map, path });
+    drawn = [routeLine];
+    showRoads();
     const edges = new google.maps.LatLngBounds();
     path.forEach(place => edges.extend(place));
     codes.forEach((code, i) => {
