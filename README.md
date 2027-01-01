@@ -9,6 +9,7 @@ This is a learning project. Use public places as test data, not customer address
 - Everything is in one file, `index.html`.
 - Your stops and your Google key are kept in your own browser. They are not in this project.
 - **Put in best order** sends your Eircodes to Google. It keeps stop 1 first and plans a loop back to it.
+- **Show on map** draws the stops in their current order on a Google map, with the driving route.
 
 ## Google key
 
