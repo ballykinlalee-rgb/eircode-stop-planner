@@ -40,6 +40,9 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,summary:focus-vi
 #homenote{margin:10px 0 0;font-weight:700}#homenote:empty{display:none}
 #leaving{margin-top:14px;max-width:320px}#leaving input{color-scheme:dark;border-color:#fff}#minutes{max-width:130px}#leave{margin-bottom:12px}
 .times{display:block;font-size:16px;line-height:1.35;font-weight:400;white-space:normal}.times:empty{display:none}
+#list li{flex-wrap:wrap}
+.work{order:9;flex:0 0 calc(100% - 46px);margin:0 0 0 46px;display:flex;align-items:center;gap:10px;font-size:16px}
+.work input{flex:none;width:116px;min-height:44px;padding:8px 10px;border-color:#fff}.work input::placeholder{color:#ffffffc4;opacity:1}
 #mapwrap{margin-top:16px}
 .tick{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}.tick input{width:24px;height:24px;min-height:0;margin:0;accent-color:#ffd52e}
 .legend{display:flex;flex-wrap:wrap;gap:4px 16px;margin:10px 0 4px}.legend span{display:flex;align-items:center;gap:6px}
@@ -74,7 +77,7 @@ a{color:inherit;font-weight:700}
 #list .moved{background:linear-gradient(#ffffff26,#ffffff26)}
 .spoken{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media(max-width:599px){#list li{flex-wrap:wrap;gap:8px}.number{min-width:38px}.code{flex:1 0 calc(100% - 60px)}.up{margin-left:46px}}
-@media(max-width:359px){.up{margin-left:0}}
+@media(max-width:359px){.up,.work{margin-left:0}}
 </style>
 </head>
 <body>
@@ -128,7 +131,7 @@ a{color:inherit;font-weight:700}
   <div id="leaving">
     <label for="leave">Leaving at (leave empty for now)</label>
     <input id="leave" type="datetime-local">
-    <label for="minutes">Minutes of work at each stop</label>
+    <label for="minutes">Usual minutes of work at each stop</label>
     <input id="minutes" type="number" inputmode="numeric" min="0" max="600" step="5" value="30">
   </div>
   <p id="trip" role="status"></p>
@@ -143,7 +146,7 @@ a{color:inherit;font-weight:700}
   <p id="spoken" class="spoken" aria-live="polite"></p>
   <ol id="list"></ol>
   <button id="clear" type="button" hidden>Clear list</button>
-  <p id="version">App version 11</p>
+  <p id="version">App version 12</p>
 </section>
 
 <script>
@@ -186,7 +189,9 @@ a{color:inherit;font-weight:700}
 
   // The page's memory: every stop, in order.
   let stops = [];
+  let own = {};      // stops with their own work time, such as { 'D02 FH48': 60 }
   let before = [];   // the list as it was, so Undo can bring it back
+  let beforeOwn = {}; // and the work times that went with it
   let busy = false;  // true while we wait for Google
   let home = '';     // where every day starts and ends
   let key = '';      // your Google key
@@ -242,6 +247,31 @@ a{color:inherit;font-weight:700}
     return button;
   }
 
+  // The box for a stop that needs more or less work than usual.
+  function workBox(i, code) {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    label.className = 'work';
+    input.type = 'number';
+    input.inputMode = 'numeric';
+    input.min = 0;
+    input.max = 600;
+    input.step = 5;
+    input.disabled = busy;
+    input.value = own[code] ?? '';
+    input.placeholder = 'usual ' + workMinutes();
+    input.setAttribute('aria-label', 'Minutes of work at stop ' + (i + 1) + ', ' + code + '. Leave empty for the usual time.');
+    input.oninput = () => {
+      if (input.value === '') delete own[code]; // empty means the usual time
+      else own[code] = tidyMinutes(input.value);
+      saveOwn();
+      showDay(); // no need to ask Google again
+    };
+    input.onchange = () => { input.value = own[code] ?? ''; };
+    label.append('Work minutes', input);
+    return label;
+  }
+
   // Redraw the numbered list from the page's memory.
   // If a stop has just moved, its row is highlighted.
   function draw(movedCode) {
@@ -282,7 +312,7 @@ a{color:inherit;font-weight:700}
         say('Removed ' + code + '.');
         heading.focus({ preventScroll: true });
       };
-      row.append(number, name, arrowButton(i, -1, code), arrowButton(i, 1, code), map, remove);
+      row.append(number, name, arrowButton(i, -1, code), arrowButton(i, 1, code), map, remove, workBox(i, code));
       return row;
     }));
   }
@@ -319,23 +349,25 @@ a{color:inherit;font-weight:700}
     say('Five public places are in the box. Now press Add stops.');
   };
 
-  function offerUndo(old) {
+  function offerUndo(old, oldOwn = {}) {
     before = old;
+    beforeOwn = oldOwn;
     undoButton.hidden = false;
   }
 
   clearButton.onclick = () => {
-    const old = stops;
+    const old = stops, oldOwn = { ...own };
     stops = [];
     draw();
     save();
     say('List cleared.');
-    offerUndo(old);
+    offerUndo(old, oldOwn);
     undoButton.focus();
   };
 
   undoButton.onclick = () => {
     stops = before.filter(code => code !== home);
+    own = { ...beforeOwn, ...own };
     draw();
     save();
     say('Your list is back as it was.');
@@ -364,19 +396,27 @@ a{color:inherit;font-weight:700}
     return time.toLocaleString('en-IE', { ...day, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   }
 
+  // A whole number of minutes from 0 to 600.
+  function tidyMinutes(value) {
+    return Math.min(600, Math.max(0, Math.round(Number(value) || 0)));
+  }
+
   function workMinutes() {
-    return Math.min(600, Math.max(0, Math.round(Number(minutesBox.value) || 0)));
+    return tidyMinutes(minutesBox.value);
   }
 
   function showDay() {
     if (!day) return;
     const { route, leaving, extra } = day;
-    const work = workMinutes() * 60;
+    // Each stop's own work time if it has one, otherwise the usual time.
+    const works = route.codes.slice(1).map(code => (own[code] ?? workMinutes()) * 60);
+    const total = works.reduce((sum, work) => sum + work, 0);
     const jobs = route.codes.length - 1; // everything except home
     const later = seconds => new Date(leaving.getTime() + seconds * 1000);
     const rows = list.querySelectorAll('.times');
     let passed = 0; // seconds since leaving
     route.legs.slice(0, -1).forEach((drive, i) => {
+      const work = works[i];
       passed += drive;
       const arrive = clock(later(passed), leaving);
       passed += work;
@@ -385,11 +425,12 @@ a{color:inherit;font-weight:700}
     const back = clock(later(passed + route.legs.at(-1)), leaving);
     homeTimes.textContent = 'Leave ' + clock(leaving, leaving) + ', back ' + back;
     trip.textContent = 'Back home about ' + back + '. ' + route.driving +
-      (work ? ' Work: ' + inWords(work * jobs) + ' at ' + jobs + (jobs === 1 ? ' stop.' : ' stops.') : ' No work time added.') + extra;
+      (total ? ' Work: ' + inWords(total) + ' at ' + jobs + (jobs === 1 ? ' stop.' : ' stops.') : ' No work time added.') + extra;
   }
 
   minutesBox.oninput = () => {
     try { localStorage.setItem('stop-planner-minutes', workMinutes()); } catch { /* it just won't be remembered */ }
+    list.querySelectorAll('.work input').forEach(input => input.placeholder = 'usual ' + workMinutes());
     showDay(); // no need to ask Google again
   };
   minutesBox.onchange = () => { minutesBox.value = workMinutes(); };
@@ -430,8 +471,15 @@ a{color:inherit;font-weight:700}
   };
 
   // SAVING: keep the list in this browser.
+  function saveOwn() {
+    try { localStorage.setItem('stop-planner-own', JSON.stringify(own)); } catch { /* it just won't be remembered */ }
+  }
+
   function save() {
     forgetTrip();
+    // A stop that has left the list takes its own work time with it.
+    for (const code of Object.keys(own)) if (!stops.includes(code)) delete own[code];
+    saveOwn();
     try {
       localStorage.setItem('stop-planner-stops', JSON.stringify(stops));
       status.textContent = 'Saved on this device';
@@ -448,6 +496,8 @@ a{color:inherit;font-weight:700}
       home = tidy(localStorage.getItem('stop-planner-home') || '') || '';
       roads.checked = localStorage.getItem('stop-planner-roads') !== 'off';
       minutesBox.value = localStorage.getItem('stop-planner-minutes') ?? 30;
+      const keptOwn = JSON.parse(localStorage.getItem('stop-planner-own') || '{}') || {};
+      for (const code of stops) if (typeof keptOwn[code] === 'number') own[code] = tidyMinutes(keptOwn[code]);
     } catch { /* nothing readable was saved: start empty */ }
     status.textContent = stops.length ? 'Saved on this device' : 'Stops you add are saved on this device.';
     showKey();
