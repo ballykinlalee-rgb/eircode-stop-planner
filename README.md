@@ -7,11 +7,11 @@ This is a learning project. Use public places as test data, not customer address
 ## How it works
 
 - Everything is in one file, `index.html`.
-- Your stops and your Google key are kept in your own browser. They are not in this project.
-- **Put in best order** sends your Eircodes to Google. It keeps stop 1 first and plans a loop back to it.
+- Your stops, your home and your Google key are kept in your own browser. They are not in this project.
+- **Put in best order** sends your Eircodes to Google and plans a loop that starts and ends at your **Home** Eircode.
 - **Show on map** draws the stops in their current order on a Google map, with the driving route.
 - Driving times include traffic where Google allows it: live traffic for leaving now, usual traffic for a later **Leaving at** time.
-- **Minutes of work at each stop** is added to the driving, so each stop gets an arrival time and the day gets a finish time. Stop 1 is the starting point, so it gets no work time. Google's traffic is based on when you leave stop 1, so times late in a long day are rougher.
+- **Minutes of work at each stop** is added to the driving, so each stop gets an arrival time and the day gets a finish time. Home gets no work time. Google's traffic is based on when you leave home, so times late in a long day are rougher.
 
 ## Google key
 

@@ -35,6 +35,9 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,summary:focus-vi
 #order{background:#ffd52e;color:#10201a;border-color:#ffd52e}
 #trip{margin:14px 0 0;font-weight:700;overflow-wrap:anywhere}
 #trip:empty{display:none}
+#homeedit{margin-top:18px}#homeedit .buttons{margin-top:0}#home{width:170px;border-color:#fff}
+#homeshow{display:flex;align-items:center;gap:10px;margin-top:16px;padding:10px 0;border-block:2px solid #ffffff59}#homeshow .code{flex:1}
+#homenote{margin:10px 0 0;font-weight:700}#homenote:empty{display:none}
 #leaving{margin-top:14px;max-width:320px}#leaving input{color-scheme:dark;border-color:#fff}#minutes{max-width:130px}#leave{margin-bottom:12px}
 .times{display:block;font-size:16px;line-height:1.35;font-weight:400;white-space:normal}.times:empty{display:none}
 #map{height:min(65vh,460px);margin-top:16px;border-radius:8px;overflow:hidden;background:#dfe7e3;color:#10201a}
@@ -101,6 +104,18 @@ a{color:inherit;font-weight:700}
 <section id="sign">
   <h2 id="heading" tabindex="-1">Your stops</h2>
   <p id="status" role="status"></p>
+  <div id="homeedit">
+    <label for="home">Home or depot Eircode, where every day starts and ends</label>
+    <div class="buttons">
+      <input id="home" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <button id="savehome" type="button">Save home</button>
+    </div>
+  </div>
+  <div id="homeshow" hidden>
+    <div class="code">Home: <span id="homecode"></span><small id="hometimes" class="times"></small></div>
+    <button id="changehome" type="button">Change</button>
+  </div>
+  <p id="homenote" role="status"></p>
   <div class="buttons">
     <button id="order" type="button">Put in best order</button>
     <button id="show" type="button">Show on map</button>
@@ -108,7 +123,7 @@ a{color:inherit;font-weight:700}
   <div id="leaving">
     <label for="leave">Leaving at (leave empty for now)</label>
     <input id="leave" type="datetime-local">
-    <label for="minutes">Minutes of work at each stop (none at stop 1)</label>
+    <label for="minutes">Minutes of work at each stop</label>
     <input id="minutes" type="number" inputmode="numeric" min="0" max="600" step="5" value="30">
   </div>
   <p id="trip" role="status"></p>
@@ -116,7 +131,7 @@ a{color:inherit;font-weight:700}
   <p id="spoken" class="spoken" aria-live="polite"></p>
   <ol id="list"></ol>
   <button id="clear" type="button" hidden>Clear list</button>
-  <p id="version">App version 9</p>
+  <p id="version">App version 10</p>
 </section>
 
 <script>
@@ -135,6 +150,13 @@ a{color:inherit;font-weight:700}
   const leaving = document.getElementById('leaving');
   const leave = document.getElementById('leave');
   const minutesBox = document.getElementById('minutes');
+  const homeEdit = document.getElementById('homeedit');
+  const homeShow = document.getElementById('homeshow');
+  const homeInput = document.getElementById('home');
+  const homeTimes = document.getElementById('hometimes');
+  const homeNote = document.getElementById('homenote');
+  const saveHome = document.getElementById('savehome');
+  const changeHome = document.getElementById('changehome');
   const mapBox = document.getElementById('map');
   const trip = document.getElementById('trip');
   const keyBox = document.getElementById('keybox');
@@ -151,6 +173,7 @@ a{color:inherit;font-weight:700}
   let stops = [];
   let before = [];   // the list as it was, so Undo can bring it back
   let busy = false;  // true while we wait for Google
+  let home = '';     // where every day starts and ends
   let key = '';      // your Google key
   let day = null;    // the planned day: the route, leaving time and any extra message
   const places = {}; // where each Eircode is; forgotten when the page closes
@@ -207,7 +230,7 @@ a{color:inherit;font-weight:700}
   // Redraw the numbered list from the page's memory.
   // If a stop has just moved, its row is highlighted.
   function draw(movedCode) {
-    addButton.disabled = orderButton.disabled = showButton.disabled = leave.disabled = minutesBox.disabled = clearButton.disabled = undoButton.disabled = busy;
+    addButton.disabled = orderButton.disabled = showButton.disabled = leave.disabled = minutesBox.disabled = saveHome.disabled = changeHome.disabled = clearButton.disabled = undoButton.disabled = busy;
     clearButton.hidden = stops.length === 0;
     orderButton.hidden = showButton.hidden = leaving.hidden = stops.length === 0;
     heading.textContent = stops.length === 0 ? 'No stops yet'
@@ -256,10 +279,11 @@ a{color:inherit;font-weight:700}
       return;
     }
     const wrong = [], repeated = [];
-    let added = 0;
+    let added = 0, isHome = false;
     for (const text of lines.flatMap(readLine)) {
       const code = tidy(text);
       if (!code) wrong.push(text);
+      else if (code === home) isHome = true;
       else if (stops.includes(code)) repeated.push(code);
       else { stops.push(code); added++; }
     }
@@ -267,6 +291,7 @@ a{color:inherit;font-weight:700}
     box.value = wrong.join('\n');
     const notes = [];
     if (added) notes.push('Added ' + added + (added === 1 ? ' stop.' : ' stops.'));
+    if (isHome) notes.push(home + ' is your home, so it isn\u2019t added as a stop.');
     if (repeated.length) notes.push('Already in the list: ' + repeated.join(', ') + '.');
     if (wrong.length) notes.push('Not a valid Eircode: ' + wrong.join(', ') + '. Fix it in the box and press Add stops again.');
     draw();
@@ -295,7 +320,7 @@ a{color:inherit;font-weight:700}
   };
 
   undoButton.onclick = () => {
-    stops = before;
+    stops = before.filter(code => code !== home);
     draw();
     save();
     say('Your list is back as it was.');
@@ -305,6 +330,7 @@ a{color:inherit;font-weight:700}
   function forgetTrip() {
     day = null;
     list.querySelectorAll('.times').forEach(times => times.textContent = '');
+    homeTimes.textContent = '';
     trip.textContent = '';
     mapBox.hidden = true;
   }
@@ -331,7 +357,7 @@ a{color:inherit;font-weight:700}
     if (!day) return;
     const { route, leaving, extra } = day;
     const work = workMinutes() * 60;
-    const jobs = route.codes.length - 1;
+    const jobs = route.codes.length - 1; // everything except home
     const later = seconds => new Date(leaving.getTime() + seconds * 1000);
     const rows = list.querySelectorAll('.times');
     let passed = 0; // seconds since leaving
@@ -339,11 +365,11 @@ a{color:inherit;font-weight:700}
       passed += drive;
       const arrive = clock(later(passed), leaving);
       passed += work;
-      rows[i + 1].textContent = 'Arrive ' + arrive + (work ? ', leave ' + clock(later(passed), leaving) : '');
+      rows[i].textContent = 'Arrive ' + arrive + (work ? ', leave ' + clock(later(passed), leaving) : '');
     });
     const back = clock(later(passed + route.legs.at(-1)), leaving);
-    rows[0].textContent = 'Leave ' + clock(leaving, leaving) + ', back ' + back;
-    trip.textContent = 'Back at stop 1 about ' + back + '. ' + route.driving +
+    homeTimes.textContent = 'Leave ' + clock(leaving, leaving) + ', back ' + back;
+    trip.textContent = 'Back home about ' + back + '. ' + route.driving +
       (work ? ' Work: ' + inWords(work * jobs) + ' at ' + jobs + (jobs === 1 ? ' stop.' : ' stops.') : ' No work time added.') + extra;
   }
 
@@ -352,6 +378,41 @@ a{color:inherit;font-weight:700}
     showDay(); // no need to ask Google again
   };
   minutesBox.onchange = () => { minutesBox.value = workMinutes(); };
+
+  // HOME: every route starts and ends here. It is not one of the jobs.
+  function showHome(editing) {
+    homeEdit.hidden = !editing;
+    homeShow.hidden = editing;
+    document.getElementById('homecode').textContent = home;
+    homeInput.value = home;
+  }
+
+  saveHome.onclick = () => {
+    const code = tidy(homeInput.value);
+    if (!code) {
+      homeNote.textContent = 'That isn\u2019t a valid Eircode. Check it and press Save home again.';
+      homeInput.focus();
+      return;
+    }
+    home = code;
+    homeNote.textContent = '';
+    try { localStorage.setItem('stop-planner-home', home); }
+    catch { homeNote.textContent = 'This browser won\u2019t save your home, so you will need it again next time.'; }
+    showHome(false);
+    if (stops.includes(home)) {
+      stops = stops.filter(stop => stop !== home);
+      homeNote.textContent += ' ' + home + ' was in your list, so I took it out. It is your home now.';
+    }
+    draw();
+    save(); // also clears the old route
+  };
+  homeInput.onkeydown = event => { if (event.key === 'Enter') saveHome.click(); };
+
+  changeHome.onclick = () => {
+    homeNote.textContent = '';
+    showHome(true);
+    homeInput.select();
+  };
 
   // SAVING: keep the list in this browser.
   function save() {
@@ -369,10 +430,12 @@ a{color:inherit;font-weight:700}
       const kept = JSON.parse(localStorage.getItem('stop-planner-stops') || '[]');
       if (Array.isArray(kept)) stops = kept.map(tidy).filter(Boolean);
       key = localStorage.getItem('stop-planner-key') || '';
+      home = tidy(localStorage.getItem('stop-planner-home') || '') || '';
       minutesBox.value = localStorage.getItem('stop-planner-minutes') ?? 30;
     } catch { /* nothing readable was saved: start empty */ }
     status.textContent = stops.length ? 'Saved on this device' : 'Stops you add are saved on this device.';
     showKey();
+    showHome(!home);
     draw();
   }
 
@@ -440,12 +503,12 @@ a{color:inherit;font-weight:700}
     return places[code];
   }
 
-  // Step 2: ask for a driving loop from stop 1 and back again. With reorder on,
+  // Step 2: ask for a driving loop from home (the first code) and back again. With reorder on,
   // Google also picks the quickest order for the stops in between. With traffic on,
   // it uses live traffic, or the usual traffic for a later leaving time.
   async function drivingRoute(codes, reorder, traffic) {
     const middle = codes.slice(1);
-    if (middle.length > 25) throw new Error('Google plans 25 stops at most after the first.');
+    if (middle.length > 25) throw new Error('Google plans 25 stops at most.');
     const point = code => ({ location: { latLng: places[code] } });
     const answer = await ask('https://routes.googleapis.com/directions/v2:computeRoutes',
       'fallbackInfo,routes.duration,routes.staticDuration,routes.distanceMeters,routes.legs.duration,routes.polyline.geoJsonLinestring' + (reorder ? ',routes.optimizedIntermediateWaypointIndex' : ''),
@@ -553,13 +616,14 @@ a{color:inherit;font-weight:700}
       edges.extend(spot(code));
       const pin = document.createElement('div');
       pin.className = i ? 'pin' : 'pin first';
-      pin.textContent = i + 1;
+      pin.textContent = i || 'H'; // the first one is home
+      const words = i ? 'Stop ' + i : 'Home';
       const marker = new google.maps.marker.AdvancedMarkerElement({
-        map, position: spot(code), content: pin, title: 'Stop ' + (i + 1) + ', ' + code, zIndex: codes.length - i, gmpClickable: true });
+        map, position: spot(code), content: pin, title: words + ', ' + code, zIndex: codes.length - i, gmpClickable: true });
       marker.addEventListener('gmp-click', () => {
         const label = document.createElement('div');
         label.className = 'bubble';
-        label.textContent = 'Stop ' + (i + 1) + ': ' + code;
+        label.textContent = words + ': ' + code;
         bubble.setContent(label);
         bubble.open({ map, anchor: marker });
       });
@@ -570,8 +634,8 @@ a{color:inherit;font-weight:700}
 
   // Both buttons do the same job; only Put in best order moves the stops.
   async function plan(reorder) {
-    const least = reorder ? 3 : 2;
-    if (stops.length < least) { trip.textContent = 'Add at least ' + (reorder ? 'three' : 'two') + ' stops first.'; return; }
+    const least = reorder ? 2 : 1;
+    if (stops.length < least) { trip.textContent = 'Add at least ' + (reorder ? 'two stops' : 'one stop') + ' first.'; return; }
     if (!key) {
       keyBox.open = true;
       trip.textContent = 'Save your Google key first. The box is at the top of the page.';
@@ -579,8 +643,15 @@ a{color:inherit;font-weight:700}
       keyInput.focus();
       return;
     }
+    if (!home) {
+      homeNote.textContent = 'Save your home Eircode here first, then press the button again.';
+      homeInput.focus();
+      return;
+    }
     if (leave.value && new Date(leave.value) < new Date()) { forgetTrip(); trip.textContent = 'That leaving time has passed. Pick a later one, or empty the box to leave now.'; return; }
+    homeNote.textContent = '';
     const old = [...stops];
+    const all = [home, ...old];
     let note, route;
     const leaving = leave.value ? new Date(leave.value) : new Date();
     forgetTrip();
@@ -589,27 +660,27 @@ a{color:inherit;font-weight:700}
     trip.textContent = 'Finding your stops…';
     try {
       const unknown = [];
-      for (const code of old) if (!await find(code)) unknown.push(code);
+      for (const code of all) if (!await find(code)) unknown.push(code);
       if (unknown.length) {
         note = 'Google can\u2019t find ' + unknown.join(', ') + '. Remove or correct it, then try again. Nothing was moved.';
       } else {
         trip.textContent = reorder ? 'Working out the order…' : 'Working out the route…';
         try {
           try {
-            route = await drivingRoute(old, reorder, true);
+            route = await drivingRoute(all, reorder, true);
           } catch (noTraffic) {
             // A route without traffic is still useful, but say why traffic is missing.
-            route = await drivingRoute(old, reorder, false);
+            route = await drivingRoute(all, reorder, false);
             route.driving += ' ' + noTraffic.message;
           }
         } catch (problem) {
-          route = { codes: reorder ? straightLineOrder(old) : old,
+          route = { codes: reorder ? straightLineOrder(all) : all,
             note: (reorder ? 'Ordered by straight-line distance' : 'Shown with straight lines') + ', because a driving route wasn\u2019t available, so there are no times. ' + problem.message };
         }
         if (reorder) {
-          stops = route.codes;
+          stops = route.codes.slice(1); // home isn't a job
           save();
-          say('Stops put in order. Stop 1 stayed first.');
+          say('Stops put in order.');
           offerUndo(old);
         }
         note = route.note || '';
