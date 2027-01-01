@@ -34,23 +34,31 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,summary:focus-vi
 #order{background:#ffd52e;color:#10201a;border-color:#ffd52e}
 #trip{margin:14px 0 0;font-weight:700;overflow-wrap:anywhere}
 #trip:empty{display:none}
-summary{font-weight:700;font-size:20px;min-height:44px;cursor:pointer}
-#keynote{margin:14px 0 0}
+#keybox{border:2px solid var(--line);border-radius:8px;padding:0 14px;margin-bottom:20px}
+#keybox[open]{padding-bottom:16px;border-color:#f5c400;background:light-dark(#fff6cc,#2b2710)}
+#keybox[open] input{background:var(--bg)}
+#savekey{background:var(--sign);color:#fff;border-color:var(--sign)}
+summary{font-weight:700;padding:10px 0;min-height:44px;cursor:pointer}
+#keybox[open] summary{font-size:20px}
+#keybox p{margin:0 0 12px}#keybox .small{margin:14px 0 0;font-size:15px}
+.steps{margin:0 0 16px;padding-left:22px}.steps li{margin-bottom:8px}
+a{color:inherit;font-weight:700}
+#keynote{margin:0 0 20px;font-weight:700}#keynote:empty{display:none}
 #status{margin:6px 0 0}
 [hidden]{display:none!important}
 #message.error{color:var(--error);font-weight:700}
 #sign{background:var(--sign);color:#fff;flex:1}
-ol{list-style:none;margin:18px 0 0;padding:0}
-li{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:2px solid #ffffff59}
+#list{list-style:none;margin:18px 0 0;padding:0}
+#list li{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:2px solid #ffffff59}
 .number{flex:none;min-width:36px;font-size:30px;line-height:1;font-weight:800;color:#ffd52e}
 .code{flex:1;font-size:clamp(22px,5vw,26px);line-height:1.1;font-weight:700;white-space:nowrap}
-li button,.map{flex:none;padding:8px 12px}
+#list button,.map{flex:none;padding:8px 12px}
 .map{display:inline-flex;align-items:center;min-height:48px;border-radius:8px;border:2px solid #fff;background:#fff;color:#00573f;font-weight:700;text-decoration:none}
 .map:focus-visible{outline:3px solid #f5c400;outline-offset:2px}
 .arrow{width:48px;font-size:22px;line-height:1}
-.moved{background:linear-gradient(#ffffff26,#ffffff26)}
+#list .moved{background:linear-gradient(#ffffff26,#ffffff26)}
 .spoken{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-@media(max-width:599px){li{flex-wrap:wrap;gap:8px}.number{min-width:38px}.code{flex:1 0 calc(100% - 60px)}.up{margin-left:46px}}
+@media(max-width:599px){#list li{flex-wrap:wrap;gap:8px}.number{min-width:38px}.code{flex:1 0 calc(100% - 60px)}.up{margin-left:46px}}
 @media(max-width:359px){.up{margin-left:0}}
 </style>
 </head>
@@ -58,6 +66,22 @@ li button,.map{flex:none;padding:8px 12px}
 <!-- STRUCTURE: what is on the page -->
 <section>
   <h1>Eircode stop planner</h1>
+  <details id="keybox">
+    <summary id="keytitle">First, add your Google key</summary>
+    <p>A Google key is a long code that lets this app ask Google where each Eircode is. You only add it once in each browser.</p>
+    <ol class="steps">
+      <li><a href="https://developers.google.com/maps/demo-key" target="_blank" rel="noopener noreferrer">Get a free key from Google</a>, signed in with a personal Google account. Copy the key it shows you.</li>
+      <li>Come back here, paste the key in the box and press Save key.</li>
+    </ol>
+    <label for="key">Your Google key</label>
+    <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="buttons">
+      <button id="savekey" type="button">Save key</button>
+      <button id="forgetkey" type="button" hidden>Forget key</button>
+    </div>
+    <p class="small">The key stays in this browser. Your Eircodes go to Google only when you press Put in best order or Map.</p>
+  </details>
+  <p id="keynote" role="status"></p>
   <label for="box">Paste your Eircodes, one per line</label>
   <textarea id="box" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="message"></textarea>
   <div class="buttons">
@@ -76,19 +100,6 @@ li button,.map{flex:none;padding:8px 12px}
   <ol id="list"></ol>
   <button id="clear" type="button" hidden>Clear list</button>
 </section>
-<section>
-  <details id="keybox">
-    <summary>Google key</summary>
-    <p>The app needs your key to ask Google where each Eircode is. It is kept in this browser only. When you press Put in best order, your Eircodes are sent to Google.</p>
-    <label for="key">Your Google key</label>
-    <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
-    <div class="buttons">
-      <button id="savekey" type="button">Save key</button>
-      <button id="forgetkey" type="button" hidden>Forget key</button>
-    </div>
-    <p id="keynote" role="status"></p>
-  </details>
-</section>
 
 <script>
 {
@@ -104,6 +115,7 @@ li button,.map{flex:none;padding:8px 12px}
   const orderButton = document.getElementById('order');
   const trip = document.getElementById('trip');
   const keyBox = document.getElementById('keybox');
+  const keyTitle = document.getElementById('keytitle');
   const keyInput = document.getElementById('key');
   const keyNote = document.getElementById('keynote');
   const forgetButton = document.getElementById('forgetkey');
@@ -281,7 +293,6 @@ li button,.map{flex:none;padding:8px 12px}
     } catch { /* nothing readable was saved: start empty */ }
     status.textContent = stops.length ? 'Saved on this device' : 'Stops you add are saved on this device.';
     showKey();
-    keyBox.open = !key;
     draw();
   }
 
@@ -289,7 +300,9 @@ li button,.map{flex:none;padding:8px 12px}
   function showKey(note) {
     keyInput.value = '';
     forgetButton.hidden = !key;
-    keyNote.textContent = note || (key ? 'A key is saved in this browser.' : 'No key saved yet.');
+    keyTitle.textContent = key ? 'Google key saved (open to change it)' : 'First, add your Google key';
+    keyBox.open = !key; // folds away once there is a key
+    keyNote.textContent = note || '';
   }
 
   document.getElementById('savekey').onclick = () => {
@@ -299,7 +312,7 @@ li button,.map{flex:none;padding:8px 12px}
       return;
     }
     key = typed;
-    let note = 'Key saved. Now press Put in best order.';
+    let note = 'Key saved. Next, add your stops and press Put in best order.';
     try { localStorage.setItem('stop-planner-key', key); }
     catch { note = 'This browser won\u2019t save the key, so you will need it again next time.'; }
     showKey(note);
@@ -328,7 +341,7 @@ li button,.map{flex:none;padding:8px 12px}
     if (reply.ok) return answer;
     const why = answer.error?.message || 'error ' + reply.status;
     if (reply.status === 429) throw new Error('Google\u2019s limit for today may be used up. Try again tomorrow. Google said: ' + why);
-    throw new Error((body ? '' : 'Google refused the request. Check your key below. ') + 'Google said: ' + why);
+    throw new Error((body ? '' : 'Google refused the request. Check your key at the top of the page. ') + 'Google said: ' + why);
   }
 
   // Step 1: find where an Eircode is. Gives back nothing if Google doesn't know it.
@@ -398,7 +411,8 @@ li button,.map{flex:none;padding:8px 12px}
     if (stops.length < 3) { trip.textContent = 'Add at least three stops first.'; return; }
     if (!key) {
       keyBox.open = true;
-      trip.textContent = 'Save your Google key first. The box is at the bottom of the page.';
+      trip.textContent = 'Save your Google key first. The box is at the top of the page.';
+      keyNote.textContent = 'Add your key here first, then press Put in best order again.';
       keyInput.focus();
       return;
     }
