@@ -31,6 +31,7 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,summary:focus-vi
 #message{margin:14px 0 0;white-space:pre-line;overflow-wrap:anywhere}
 #message:empty{display:none}
 #undo,#clear{margin-top:14px}
+#version{margin:20px 0 0;font-size:15px}
 #order{background:#ffd52e;color:#10201a;border-color:#ffd52e}
 #trip{margin:14px 0 0;font-weight:700;overflow-wrap:anywhere}
 #trip:empty{display:none}
@@ -112,6 +113,7 @@ a{color:inherit;font-weight:700}
   <p id="spoken" class="spoken" aria-live="polite"></p>
   <ol id="list"></ol>
   <button id="clear" type="button" hidden>Clear list</button>
+  <p id="version">App version 8</p>
 </section>
 
 <script>
@@ -392,7 +394,7 @@ a{color:inherit;font-weight:700}
     if (middle.length > 25) throw new Error('Google plans 25 stops at most after the first.');
     const point = code => ({ location: { latLng: places[code] } });
     const answer = await ask('https://routes.googleapis.com/directions/v2:computeRoutes',
-      'routes.duration,routes.staticDuration,routes.distanceMeters,routes.polyline.geoJsonLinestring' + (reorder ? ',routes.optimizedIntermediateWaypointIndex' : ''),
+      'fallbackInfo,routes.duration,routes.staticDuration,routes.distanceMeters,routes.polyline.geoJsonLinestring' + (reorder ? ',routes.optimizedIntermediateWaypointIndex' : ''),
       { origin: point(codes[0]), destination: point(codes[0]), intermediates: middle.map(point),
         travelMode: 'DRIVE', polylineEncoding: 'GEO_JSON_LINESTRING',
         ...(traffic && { routingPreference: 'TRAFFIC_AWARE' }),
@@ -405,6 +407,9 @@ a{color:inherit;font-weight:700}
     if (order.length !== middle.length || new Set(order).size !== middle.length || !order.every(n => middle[n])) {
       throw new Error('Google sent no usable order.');
     }
+    // Google can quietly answer without traffic, and then says so in fallbackInfo.
+    const quietly = traffic && answer.fallbackInfo?.routingMode === 'FALLBACK_TRAFFIC_UNAWARE';
+    const counted = traffic && !quietly;
     const inWords = seconds => {
       const minutes = Math.round(parseInt(seconds) / 60);
       return minutes < 60 ? minutes + ' min' : Math.floor(minutes / 60) + ' h ' + minutes % 60 + ' min';
@@ -413,9 +418,9 @@ a{color:inherit;font-weight:700}
     return {
       codes: [codes[0], ...order.map(n => middle[n])],
       line: (route.polyline?.geoJsonLinestring?.coordinates || []).map(([lng, lat]) => ({ lat, lng })),
-      note: traffic
+      note: counted
         ? 'About ' + inWords(route.duration) + ' of driving with traffic (' + inWords(route.staticDuration) + ' without), ' + km + ' Time spent at stops isn\u2019t counted.'
-        : 'About ' + inWords(route.duration) + ' of driving, ' + km + ' Traffic isn\u2019t counted.'
+        : 'About ' + inWords(route.duration) + ' of driving, ' + km + ' Traffic isn\u2019t counted.' + (quietly ? ' Google had no traffic answer for this route.' : '')
     };
   }
 
@@ -535,8 +540,13 @@ a{color:inherit;font-weight:700}
         trip.textContent = reorder ? 'Working out the order…' : 'Working out the route…';
         let route;
         try {
-          // If Google won't give a traffic answer, a plain driving route is still useful.
-          route = await drivingRoute(old, reorder, true).catch(() => drivingRoute(old, reorder, false));
+          try {
+            route = await drivingRoute(old, reorder, true);
+          } catch (noTraffic) {
+            // A route without traffic is still useful, but say why traffic is missing.
+            route = await drivingRoute(old, reorder, false);
+            route.note += ' ' + noTraffic.message;
+          }
         } catch (problem) {
           route = { codes: reorder ? straightLineOrder(old) : old,
             note: (reorder ? 'Ordered by straight-line distance' : 'Shown with straight lines') + ', because a driving route wasn\u2019t available. ' + problem.message };
